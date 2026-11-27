@@ -584,12 +584,12 @@ export default function App() {
             Each account has its own private password. Parents use a separate parent
             account and can access only children linked to them by the school.
           </p>
-          <p className="setup-note" role="status">
-            {!isSupabaseConfigured && 'The school database is not connected. '}
-            {authEnabled
-              ? 'Sign-in is enabled for this environment. Do not use real student records until database/RLS testing and independent security review are complete.'
-              : 'Secure sign-in is not enabled. Do not enter real credentials or student information here.'}
-          </p>
+          {(!isSupabaseConfigured || !authEnabled) && (
+            <p className="setup-note" role="status">
+              {!isSupabaseConfigured && 'The school database is not connected. '}
+              {!authEnabled && 'Secure sign-in is not enabled. Do not enter real credentials or student information here.'}
+            </p>
+          )}
         </div>
       </section>
 
