@@ -335,6 +335,12 @@ button:focus-visible, input:focus-visible { outline: 3px solid #d9aeb8; outline-
 .report-history-list > li { align-items: flex-start; flex-direction: column; }
 .report-history-list details { width: 100%; color: #55505a; font-size: 11px; }
 .report-history-list summary { width: fit-content; color: var(--maroon); cursor: pointer; font-weight: 700; }
+.report-reissue-actions { width: 100%; }
+.report-reissue-actions form { display: grid; max-width: 520px; gap: 10px; padding: 14px; border: 1px solid #e8d6db; border-radius: 8px; background: #fcf7f8; }
+.report-reissue-actions form p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.6; }
+.report-reissue-actions form > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.report-reissue-actions form .sign-in-button { width: auto; margin: 0; }
+.report-reissue-notice { margin: 12px 20px; }
 .report-history-note { margin: 10px 20px 16px; }
 .audit-log-panel { margin-top: 18px; }
 .audit-log-list { display: grid; margin: 0; padding: 0; list-style: none; }

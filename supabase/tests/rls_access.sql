@@ -7,7 +7,7 @@ create temporary table pgtap_output (
   line text not null
 );
 grant all on pg_temp.pgtap_output to authenticated;
-insert into pg_temp.pgtap_output(line) select plan(43);
+insert into pg_temp.pgtap_output(line) select plan(48);
 
 insert into auth.users (
   id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -128,7 +128,7 @@ values (
   '20000000-0000-0000-0000-000000000001',
   1,
   '00000000-0000-0000-0000-000000000004',
-  '[{"student_id":"40000000-0000-0000-0000-000000000001","percentage":92.5},{"student_id":"40000000-0000-0000-0000-000000000002","percentage":41.0}]'::jsonb
+  '[{"student_id":"40000000-0000-0000-0000-000000000001","percentage":92.5}]'::jsonb
 );
 insert into public.published_report_cards (
   enrollment_id, finalization_id, overall_percentage, class_position,
@@ -140,8 +140,24 @@ values (
   92.5,
   1,
   1,
-  1,
+  65,
   '{"student_id":"40000000-0000-0000-0000-000000000001","percentage":92.5}'::jsonb
+);
+insert into public.class_result_publications (finalization_id, published_by)
+values (
+  '70000000-0000-0000-0000-000000000001',
+  '00000000-0000-0000-0000-000000000004'
+);
+insert into public.attendance_baselines (
+  enrollment_id, term_id, cutoff_date, days_present, created_by, updated_by
+)
+values (
+  '60000000-0000-0000-0000-000000000001',
+  '20000000-0000-0000-0000-000000000001',
+  '2026-10-25',
+  5,
+  '00000000-0000-0000-0000-000000000004',
+  '00000000-0000-0000-0000-000000000004'
 );
 insert into public.timetable_documents (
   id, class_id, session_id, term_id, object_path, original_filename,
@@ -339,6 +355,15 @@ insert into pg_temp.pgtap_output(line) select throws_ok(
   'P0001',
   'Only an active Super Admin can create an academic session',
   'students cannot create academic sessions'
+);
+insert into pg_temp.pgtap_output(line) select throws_ok(
+  $$select public.reissue_class_result_reports_with_attendance(
+      '70000000-0000-0000-0000-000000000001',
+      'Attendance correction'
+    )$$,
+  'P0001',
+  'Only an active Super Admin can reissue published attendance reports',
+  'students cannot reissue published attendance reports'
 );
 insert into pg_temp.pgtap_output(line) select is(
   (select count(*)::integer from public.attendance_records),
@@ -547,6 +572,49 @@ insert into pg_temp.pgtap_output(line) select is(
   ),
   2,
   'an active Super Admin can see both fictional test students'
+);
+insert into pg_temp.pgtap_output(line) select is(
+  public.reissue_class_result_reports_with_attendance(
+    '70000000-0000-0000-0000-000000000001',
+    'Historical attendance totals saved after initial publication'
+  ),
+  2,
+  'an active Super Admin can issue a new attendance report revision'
+);
+insert into pg_temp.pgtap_output(line) select is(
+  (
+    select report.attendance_present::text || '/' || (report.snapshot ->> 'attendance_present')
+    from public.published_report_cards as report
+    join public.class_result_finalizations as finalization
+      on finalization.id = report.finalization_id
+    where finalization.class_id = '30000000-0000-0000-0000-000000000001'
+      and finalization.revision = 2
+  ),
+  '6/6',
+  'the new report revision contains the historical baseline plus later daily attendance'
+);
+insert into pg_temp.pgtap_output(line) select is(
+  (
+    select report.attendance_present
+    from public.published_report_cards as report
+    where report.finalization_id = '70000000-0000-0000-0000-000000000001'
+  ),
+  1,
+  'the prior immutable report remains unchanged after attendance reissue'
+);
+insert into pg_temp.pgtap_output(line) select throws_ok(
+  $$select public.reissue_class_result_reports_with_attendance(
+      (
+        select finalization.id
+        from public.class_result_finalizations as finalization
+        where finalization.class_id = '30000000-0000-0000-0000-000000000001'
+          and finalization.revision = 2
+      ),
+      'No attendance changes'
+    )$$,
+  'P0001',
+  'Attendance has not changed since the latest report publication',
+  'an unchanged attendance snapshot cannot be reissued redundantly'
 );
 reset role;
 insert into pg_temp.pgtap_output(line) select throws_ok(

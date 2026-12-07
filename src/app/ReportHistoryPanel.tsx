@@ -122,6 +122,18 @@ function reportsFor(publications: Publication[], finalizationId: string): Report
   return summaries;
 }
 
+function latestFinalizationIds(records: readonly ClassResultFinalization[]): Set<string> {
+  const latestByContext = new Map<string, ClassResultFinalization>();
+  for (const record of records) {
+    const key = JSON.stringify([record.class_id, record.session_id, record.term_id, record.stream]);
+    const current = latestByContext.get(key);
+    if (!current || record.revision > current.revision) {
+      latestByContext.set(key, record);
+    }
+  }
+  return new Set([...latestByContext.values()].map((record) => record.id));
+}
+
 export default function ReportHistoryPanel() {
   const [finalizations, setFinalizations] = useState<ClassResultFinalization[]>([]);
   const [publications, setPublications] = useState<Publication[]>([]);
@@ -130,9 +142,17 @@ export default function ReportHistoryPanel() {
   const [terms, setTerms] = useState<PeriodLabel[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [reissueFinalizationId, setReissueFinalizationId] = useState('');
+  const [reissueReason, setReissueReason] = useState('');
+  const [isReissuing, setIsReissuing] = useState(false);
+  const [reissueError, setReissueError] = useState('');
+  const [reissueMessage, setReissueMessage] = useState('');
 
   useEffect(() => {
     let cancelled = false;
+    setIsLoading(true);
+    setError('');
     async function loadHistory() {
       if (!supabase) {
         setError('School database is not configured.');
@@ -200,11 +220,53 @@ export default function ReportHistoryPanel() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [refreshKey]);
 
   const classNames = new Map(classes.map((record) => [record.id, record.name]));
   const sessionNames = new Map(sessions.map((record) => [record.id, record.name]));
   const termNames = new Map(terms.map((record) => [record.id, record.name]));
+  const latestIds = latestFinalizationIds(finalizations);
+
+  async function reissueAttendanceReports(record: ClassResultFinalization) {
+    if (!supabase) {
+      setReissueError('The school database is not configured.');
+      return;
+    }
+    if (reissueReason.trim().length < 5 || isReissuing) return;
+    const confirmed = window.confirm(
+      'Create a new report revision using the existing marks and current attendance totals? Marks will not change. The previous published reports will remain in history.',
+    );
+    if (!confirmed) return;
+
+    setIsReissuing(true);
+    setReissueError('');
+    setReissueMessage('');
+    try {
+      const { data, error: reissueRpcError } = await supabase.rpc(
+        'reissue_class_result_reports_with_attendance',
+        {
+          p_finalization_id: record.id,
+          p_reason: reissueReason.trim(),
+        },
+      );
+      if (reissueRpcError) {
+        setReissueError(`Attendance reports could not be reissued: ${reissueRpcError.message}`);
+        return;
+      }
+      if (typeof data !== 'number' || !Number.isInteger(data)) {
+        setReissueError('The report revision completed with an unexpected response. Check publication history before retrying.');
+        return;
+      }
+      setReissueMessage(`Reports were reissued as revision ${data}. Refresh the student or parent report page to view them.`);
+      setReissueFinalizationId('');
+      setReissueReason('');
+      setRefreshKey((current) => current + 1);
+    } catch {
+      setReissueError('Attendance reports could not be reissued. Check publication history before retrying.');
+    } finally {
+      setIsReissuing(false);
+    }
+  }
 
   return (
     <section className="family-panel report-history-panel" aria-labelledby="report-history-heading">
@@ -237,6 +299,65 @@ export default function ReportHistoryPanel() {
                   </span>
                   <span>{reports?.length ?? 0} report cards</span>
                 </div>
+                {latestIds.has(record.id) && reports && reports.length > 0 && (
+                  <div className="report-reissue-actions">
+                    {reissueFinalizationId === record.id ? (
+                      <form onSubmit={(event) => {
+                        event.preventDefault();
+                        void reissueAttendanceReports(record);
+                      }}>
+                        <p>Marks and prior reports will remain unchanged. The new revision will use current attendance totals.</p>
+                        <label>
+                          <span className="field-label">Reason for reissue</span>
+                          <input
+                            className="text-field"
+                            disabled={isReissuing}
+                            maxLength={500}
+                            minLength={5}
+                            onChange={(event) => setReissueReason(event.target.value)}
+                            required
+                            value={reissueReason}
+                          />
+                        </label>
+                        <div>
+                          <button
+                            className="sign-in-button"
+                            disabled={isReissuing || reissueReason.trim().length < 5}
+                            type="submit"
+                          >
+                            {isReissuing ? 'Reissuing reports…' : 'Confirm and reissue'}
+                          </button>
+                          <button
+                            className="sign-out-button"
+                            disabled={isReissuing}
+                            onClick={() => {
+                              setReissueFinalizationId('');
+                              setReissueReason('');
+                              setReissueError('');
+                            }}
+                            type="button"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </form>
+                    ) : (
+                      <button
+                        className="sign-out-button"
+                        disabled={isReissuing}
+                        onClick={() => {
+                          setReissueFinalizationId(record.id);
+                          setReissueReason('Historical attendance totals saved after initial publication');
+                          setReissueError('');
+                          setReissueMessage('');
+                        }}
+                        type="button"
+                      >
+                        Reissue reports with current attendance
+                      </button>
+                    )}
+                  </div>
+                )}
                 {reports && reports.length > 0 && (
                   <details>
                     <summary>Review report snapshots and comments</summary>
@@ -271,9 +392,10 @@ export default function ReportHistoryPanel() {
           })}
         </ul>
       )}
+      {reissueError && <p className="form-notice report-reissue-notice" role="alert">{reissueError}</p>}
+      {reissueMessage && <p className="success-notice report-reissue-notice" role="status">{reissueMessage}</p>}
       <p className="provisioning-context report-history-note">
-        Published reports are immutable snapshots. To correct marks, import the corrected rows with a reason
-        and publish a new revision; prior reports remain in this history.
+        Published reports are immutable snapshots. Corrections create new revisions; prior reports remain in this history.
       </p>
     </section>
   );
