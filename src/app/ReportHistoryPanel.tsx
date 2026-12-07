@@ -234,7 +234,7 @@ export default function ReportHistoryPanel() {
     }
     if (reissueReason.trim().length < 5 || isReissuing) return;
     const confirmed = window.confirm(
-      'Create a new report revision using the existing marks and current attendance totals? Marks will not change. The previous published reports will remain in history.',
+      'Create a new report revision using the existing marks, current attendance, and current school calendar? Marks will not change. The previous published reports will remain in history.',
     );
     if (!confirmed) return;
 
@@ -306,7 +306,7 @@ export default function ReportHistoryPanel() {
                         event.preventDefault();
                         void reissueAttendanceReports(record);
                       }}>
-                        <p>Marks and prior reports will remain unchanged. The new revision will use current attendance totals.</p>
+                        <p>Marks and prior reports will remain unchanged. The new revision will use current attendance and scheduled school days from the term calendar.</p>
                         <label>
                           <span className="field-label">Reason for reissue</span>
                           <input
@@ -347,13 +347,13 @@ export default function ReportHistoryPanel() {
                         disabled={isReissuing}
                         onClick={() => {
                           setReissueFinalizationId(record.id);
-                          setReissueReason('Historical attendance totals saved after initial publication');
+                          setReissueReason('Attendance or school calendar corrected after initial publication');
                           setReissueError('');
                           setReissueMessage('');
                         }}
                         type="button"
                       >
-                        Reissue reports with current attendance
+                        Reissue reports with current attendance and calendar
                       </button>
                     )}
                   </div>

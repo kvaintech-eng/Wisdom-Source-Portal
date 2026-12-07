@@ -95,6 +95,10 @@ export default function AcademicConfigurationPanel({
   const [openWeekdays, setOpenWeekdays] = useState<number[]>([1, 2, 3, 4, 5]);
   const [isLoading, setIsLoading] = useState(true);
   const [isSavingSession, setIsSavingSession] = useState(false);
+  const [editingSessionId, setEditingSessionId] = useState('');
+  const [editSessionStartsOn, setEditSessionStartsOn] = useState('');
+  const [editSessionEndsOn, setEditSessionEndsOn] = useState('');
+  const [isSavingSessionDates, setIsSavingSessionDates] = useState(false);
   const [isSavingTerm, setIsSavingTerm] = useState(false);
   const [isActivating, setIsActivating] = useState('');
   const [error, setError] = useState('');
@@ -244,6 +248,41 @@ export default function AcademicConfigurationPanel({
     }
   }
 
+  async function updateSessionDates(event: FormEvent<HTMLFormElement>, session: AcademicSession) {
+    event.preventDefault();
+    if (!supabase || isSavingSessionDates || !editSessionStartsOn || !editSessionEndsOn) return;
+    if (editSessionStartsOn > editSessionEndsOn) {
+      setError('The session end date must be on or after its start date.');
+      return;
+    }
+
+    setIsSavingSessionDates(true);
+    setError('');
+    setMessage('');
+    try {
+      const { error: saveError } = await supabase.rpc('update_active_academic_session_dates', {
+        p_session_id: session.id,
+        p_starts_on: editSessionStartsOn,
+        p_ends_on: editSessionEndsOn,
+      });
+      if (saveError) {
+        setError(saveError.message.includes('include all existing term and calendar dates')
+          ? 'The new session dates must contain every existing term and calendar entry.'
+          : `The session dates could not be updated: ${saveError.message}`);
+        return;
+      }
+
+      setEditingSessionId('');
+      setMessage(`${session.name} dates updated and recorded in the audit log.`);
+      onSessionListChanged();
+      setRefreshKey((current) => current + 1);
+    } catch {
+      setError('The session dates could not be updated. Check your connection and try again.');
+    } finally {
+      setIsSavingSessionDates(false);
+    }
+  }
+
   async function createTerm(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!supabase || isSavingTerm || !selectedSessionId || !missingTermNames.includes(termName)
@@ -295,24 +334,101 @@ export default function AcademicConfigurationPanel({
       ) : (
         <>
           <ul className="academic-session-list">
-            {sessions.map((session) => (
-              <li key={session.id}>
-                <div>
-                  <strong>{session.name}{session.is_active ? ' · Active' : ''}</strong>
-                  <span>{session.starts_on} to {session.ends_on}</span>
-                </div>
-                {!session.is_active && (
-                  <button
-                    className="sign-out-button"
-                    disabled={isActivating !== ''}
-                    onClick={() => void activateSession(session.id)}
-                    type="button"
-                  >
-                    {isActivating === session.id ? 'Activating…' : 'Set active'}
-                  </button>
-                )}
-              </li>
-            ))}
+            {sessions.map((session) => {
+              const isEditing = editingSessionId === session.id;
+              return (
+                <li key={session.id}>
+                  {isEditing ? (
+                    <form
+                      className="academic-session-edit-form"
+                      onSubmit={(event) => void updateSessionDates(event, session)}
+                    >
+                      <strong>{session.name} · Active session</strong>
+                      <p>Only the session dates change. Existing terms and calendar entries must remain within this range.</p>
+                      <div className="update-date-fields">
+                        <label>
+                          <span className="field-label">Starts on</span>
+                          <input
+                            className="text-field"
+                            max={editSessionEndsOn || undefined}
+                            onChange={(event) => setEditSessionStartsOn(event.target.value)}
+                            required
+                            type="date"
+                            value={editSessionStartsOn}
+                          />
+                        </label>
+                        <label>
+                          <span className="field-label">Ends on</span>
+                          <input
+                            className="text-field"
+                            min={editSessionStartsOn || undefined}
+                            onChange={(event) => setEditSessionEndsOn(event.target.value)}
+                            required
+                            type="date"
+                            value={editSessionEndsOn}
+                          />
+                        </label>
+                      </div>
+                      <div className="academic-session-edit-actions">
+                        <button
+                          className="sign-in-button"
+                          disabled={isSavingSessionDates
+                            || editSessionStartsOn > editSessionEndsOn
+                            || (editSessionStartsOn === session.starts_on
+                              && editSessionEndsOn === session.ends_on)}
+                          type="submit"
+                        >
+                          {isSavingSessionDates ? 'Saving dates…' : 'Save dates'}
+                        </button>
+                        <button
+                          className="sign-out-button"
+                          disabled={isSavingSessionDates}
+                          onClick={() => {
+                            setEditingSessionId('');
+                            setError('');
+                          }}
+                          type="button"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <>
+                      <div>
+                        <strong>{session.name}{session.is_active ? ' · Active' : ''}</strong>
+                        <span>{session.starts_on} to {session.ends_on}</span>
+                      </div>
+                      {session.is_active ? (
+                        <button
+                          className="sign-out-button"
+                          disabled={isActivating !== '' || isSavingSessionDates}
+                          onClick={() => {
+                            setEditingSessionId(session.id);
+                            setEditSessionStartsOn(session.starts_on);
+                            setEditSessionEndsOn(session.ends_on);
+                            setError('');
+                            setMessage('');
+                          }}
+                          type="button"
+                        >
+                          Edit dates
+                        </button>
+                      ) : (
+                        <button
+                          className="sign-out-button"
+                          disabled={isActivating !== '' || isSavingSessionDates}
+                          onClick={() => void activateSession(session.id)}
+                          type="button"
+                        >
+                          {isActivating === session.id ? 'Activating…' : 'Set active'}
+                        </button>
+                      )}
+                    </>
+                  )}
+                </li>
+              );
+            })}
             {sessions.length === 0 && <li><span>No academic sessions have been configured.</span></li>}
           </ul>
           <div className="updates-forms academic-forms">

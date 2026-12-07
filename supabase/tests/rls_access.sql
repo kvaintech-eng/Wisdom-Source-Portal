@@ -7,7 +7,7 @@ create temporary table pgtap_output (
   line text not null
 );
 grant all on pg_temp.pgtap_output to authenticated;
-insert into pg_temp.pgtap_output(line) select plan(48);
+insert into pg_temp.pgtap_output(line) select plan(59);
 
 insert into auth.users (
   id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -46,6 +46,12 @@ values (
   '2026-10-01',
   '2026-12-31',
   true
+), (
+  '10000000-0000-0000-0000-000000000002',
+  'Inactive Test Session',
+  '2025-10-01',
+  '2026-06-30',
+  false
 );
 insert into public.academic_terms (id, session_id, name, starts_on, ends_on)
 values (
@@ -54,6 +60,19 @@ values (
   'First Term',
   '2026-10-01',
   '2026-12-31'
+);
+insert into public.school_calendar_events (
+  id, session_id, term_id, title, starts_on, ends_on, kind, created_by
+)
+values (
+  '90000000-0000-0000-0000-000000000001',
+  '10000000-0000-0000-0000-000000000001',
+  '20000000-0000-0000-0000-000000000001',
+  'Fictional test holiday',
+  '2026-10-28',
+  '2026-10-29',
+  'holiday',
+  '00000000-0000-0000-0000-000000000004'
 );
 insert into public.classes (id, name, level, display_order)
 values
@@ -345,6 +364,10 @@ insert into pg_temp.pgtap_output(line) select is(
   0,
   'a student cannot see another student by ID'
 );
+insert into pg_temp.pgtap_output(line) select ok(
+  not has_table_privilege('authenticated', 'public.academic_sessions', 'update'),
+  'authenticated clients cannot bypass the session-date update RPC'
+);
 insert into pg_temp.pgtap_output(line) select throws_ok(
   $$select public.create_academic_session(
       'Unauthorized Session',
@@ -355,6 +378,16 @@ insert into pg_temp.pgtap_output(line) select throws_ok(
   'P0001',
   'Only an active Super Admin can create an academic session',
   'students cannot create academic sessions'
+);
+insert into pg_temp.pgtap_output(line) select throws_ok(
+  $$select public.update_active_academic_session_dates(
+      '10000000-0000-0000-0000-000000000001',
+      '2026-09-01',
+      '2027-01-15'
+    )$$,
+  'P0001',
+  'Only an active Super Admin can change current session dates',
+  'students cannot change academic session dates'
 );
 insert into pg_temp.pgtap_output(line) select throws_ok(
   $$select public.reissue_class_result_reports_with_attendance(
@@ -583,24 +616,50 @@ insert into pg_temp.pgtap_output(line) select is(
 );
 insert into pg_temp.pgtap_output(line) select is(
   (
-    select report.attendance_present::text || '/' || (report.snapshot ->> 'attendance_present')
+    select report.attendance_present::text || '/' || report.attendance_scheduled::text
+      || '/' || (report.snapshot ->> 'attendance_present')
+      || '/' || (report.snapshot ->> 'attendance_scheduled')
     from public.published_report_cards as report
     join public.class_result_finalizations as finalization
       on finalization.id = report.finalization_id
     where finalization.class_id = '30000000-0000-0000-0000-000000000001'
       and finalization.revision = 2
   ),
-  '6/6',
-  'the new report revision contains the historical baseline plus later daily attendance'
+  '6/64/6/64',
+  'the new report revision includes baseline attendance and excludes current calendar holidays'
 );
 insert into pg_temp.pgtap_output(line) select is(
   (
-    select report.attendance_present
+    select report.attendance_present::text || '/' || report.attendance_scheduled::text
     from public.published_report_cards as report
     where report.finalization_id = '70000000-0000-0000-0000-000000000001'
   ),
-  1,
-  'the prior immutable report remains unchanged after attendance reissue'
+  '1/65',
+  'the prior immutable report remains unchanged after attendance and calendar reissue'
+);
+insert into pg_temp.pgtap_output(line) select ok(
+  (
+    select updated.result_snapshot = original.result_snapshot
+    from public.class_result_finalizations as original
+    join public.class_result_finalizations as updated
+      on updated.class_id = original.class_id
+      and updated.session_id = original.session_id
+      and updated.term_id = original.term_id
+      and updated.revision = 2
+    where original.id = '70000000-0000-0000-0000-000000000001'
+  ),
+  'attendance and calendar revisions preserve the original result marks'
+);
+insert into pg_temp.pgtap_output(line) select ok(
+  exists (
+    select 1
+    from public.audit_logs as audit
+    where audit.action = 'results.attendance_reports_reissued'
+      and audit.change_summary ->> 'attendance_updated_reports' = '1'
+      and audit.change_summary ->> 'scheduled_days_updated_reports' = '1'
+      and audit.change_summary ->> 'marks_changed' = 'false'
+  ),
+  'the attendance reissue audit records both updated attendance measures'
 );
 insert into pg_temp.pgtap_output(line) select throws_ok(
   $$select public.reissue_class_result_reports_with_attendance(
@@ -613,8 +672,66 @@ insert into pg_temp.pgtap_output(line) select throws_ok(
       'No attendance changes'
     )$$,
   'P0001',
-  'Attendance has not changed since the latest report publication',
-  'an unchanged attendance snapshot cannot be reissued redundantly'
+    'Attendance and scheduled school days have not changed since the latest report publication',
+    'an unchanged attendance and calendar snapshot cannot be reissued redundantly'
+);
+insert into pg_temp.pgtap_output(line) select lives_ok(
+  $$select public.update_active_academic_session_dates(
+      '10000000-0000-0000-0000-000000000001',
+      '2026-09-01',
+      '2027-01-15'
+    )$$,
+  'an active Super Admin can edit the active session date range'
+);
+insert into pg_temp.pgtap_output(line) select throws_ok(
+  $$select public.update_active_academic_session_dates(
+      '10000000-0000-0000-0000-000000000001',
+      '2026-12-01',
+      '2026-11-30'
+    )$$,
+  'P0001',
+  'Provide a valid current session date range',
+  'session dates must have a valid chronological range'
+);
+insert into pg_temp.pgtap_output(line) select is(
+  (
+    select session.starts_on::text || '/' || session.ends_on::text
+    from public.academic_sessions as session
+    where session.id = '10000000-0000-0000-0000-000000000001'
+  ),
+  '2026-09-01/2027-01-15',
+  'the edited session date range is saved'
+);
+insert into pg_temp.pgtap_output(line) select throws_ok(
+  $$select public.update_active_academic_session_dates(
+      '10000000-0000-0000-0000-000000000001',
+      '2026-10-01',
+      '2026-12-15'
+    )$$,
+  'P0001',
+  'Session dates must include all existing term and calendar dates',
+  'session dates cannot exclude an existing term'
+);
+insert into pg_temp.pgtap_output(line) select throws_ok(
+  $$select public.update_active_academic_session_dates(
+      '10000000-0000-0000-0000-000000000002',
+      '2025-09-01',
+      '2026-07-15'
+    )$$,
+  'P0001',
+  'Only the active academic session can be edited',
+  'inactive academic sessions cannot be edited'
+);
+insert into pg_temp.pgtap_output(line) select ok(
+  exists (
+    select 1
+    from public.audit_logs as audit
+    where audit.action = 'academic_sessions.update'
+      and audit.target_id = '10000000-0000-0000-0000-000000000001'
+      and audit.change_summary ->> 'starts_on' = '2026-09-01'
+      and audit.change_summary ->> 'ends_on' = '2027-01-15'
+  ),
+  'session-date edits are recorded in the existing audit log'
 );
 reset role;
 insert into pg_temp.pgtap_output(line) select throws_ok(

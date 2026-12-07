@@ -319,6 +319,11 @@ button:focus-visible, input:focus-visible { outline: 3px solid #d9aeb8; outline-
 .academic-session-list li > div, .report-history-summary { display: grid; gap: 5px; }
 .academic-session-list strong, .academic-term-list strong, .report-history-summary strong { font-size: 12px; }
 .academic-session-list span, .academic-term-list span, .report-history-summary span { color: var(--muted); font-size: 10px; }
+.academic-session-edit-form { display: grid; width: 100%; gap: 10px; }
+.academic-session-edit-form p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.6; }
+.academic-session-edit-form .update-date-fields { margin: 0; }
+.academic-session-edit-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.academic-session-edit-actions .sign-in-button { width: auto; margin: 0; }
 .academic-forms { border-top: 1px solid var(--line); }
 .weekday-options { margin: 0; padding: 0; border: 0; }
 .weekday-options legend { margin-bottom: 8px; }
