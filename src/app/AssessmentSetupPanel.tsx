@@ -208,6 +208,48 @@ export default function AssessmentSetupPanel({
     }
   }
 
+  async function removeSubjectSetup(setup: AssessmentSetup) {
+    if (!supabase || saving) return;
+    const subjectName = subjects.find((subject) => subject.id === setup.subjectId)?.name ?? 'this subject';
+    const confirmed = window.confirm(
+      `Remove ${subjectName} from this class, session, and term? This only removes its assessment setup here; the school-wide subject remains. Removal is only allowed when no marks have been saved.`,
+    );
+    if (!confirmed) return;
+
+    setSaving(true);
+    setError('');
+    setMessage('');
+    try {
+      const { data, error: removeError } = await supabase.rpc(
+        'remove_unused_class_assessment_subject',
+        {
+          p_class_id: classId,
+          p_session_id: sessionId,
+          p_term_id: termId,
+          p_stream: stream,
+          p_subject_id: setup.subjectId,
+        },
+      );
+      if (removeError) {
+        setError(removeError.message.includes('has saved marks')
+          ? 'This subject already has saved marks, so its setup cannot be removed. Correct the assessment setup instead.'
+          : `The subject setup could not be removed: ${removeError.message}`);
+        return;
+      }
+      if (typeof data !== 'number' || !Number.isInteger(data) || data < 1) {
+        setError('The subject setup could not be verified after removal. Refresh the assessment settings before continuing.');
+        return;
+      }
+
+      setMessage(`${subjectName} removed from this class and term. The school-wide subject was not deleted.`);
+      setRefreshKey((current) => current + 1);
+    } catch {
+      setError('The subject setup could not be removed. Check your connection and try again.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
   const selectedSetup = setups.find((setup) => setup.subjectId === subjectId);
 
   return (
@@ -221,7 +263,8 @@ export default function AssessmentSetupPanel({
       <p className="provisioning-context">
         {isSeniorSecondary ? `Configured for the ${stream} stream. ` : ''}
         Assessment settings are versioned. Updating a maximum keeps the earlier setup intact;
-        future imports use the newest version.
+        future imports use the newest version. A subject can be removed from this class and term
+        only before marks have been saved.
       </p>
       {loading ? (
         <p className="empty-state">Loading assessment settings…</p>
@@ -231,8 +274,18 @@ export default function AssessmentSetupPanel({
             <ul className="assessment-setup-list">
               {setups.map((setup) => (
                 <li key={setup.subjectId}>
-                  <strong>{subjects.find((subject) => subject.id === setup.subjectId)?.name ?? 'Subject'}</strong>
-                  <span>CA {setup.caMaximum} · Exam {setup.examMaximum} · Version {setup.version}</span>
+                  <div className="assessment-setup-summary">
+                    <strong>{subjects.find((subject) => subject.id === setup.subjectId)?.name ?? 'Subject'}</strong>
+                    <span>CA {setup.caMaximum} · Exam {setup.examMaximum} · Version {setup.version}</span>
+                  </div>
+                  <button
+                    className="sign-out-button assessment-remove-button"
+                    disabled={saving}
+                    onClick={() => void removeSubjectSetup(setup)}
+                    type="button"
+                  >
+                    Remove from this class
+                  </button>
                 </li>
               ))}
             </ul>

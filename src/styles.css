@@ -245,8 +245,10 @@ button:focus-visible, input:focus-visible { outline: 3px solid #d9aeb8; outline-
 .assessment-setup-panel { margin-top: 20px; }
 .assessment-setup-list { display: grid; gap: 1px; margin: 0; padding: 0; background: var(--line); list-style: none; }
 .assessment-setup-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 20px; background: #fff; font-size: 11px; }
+.assessment-setup-summary { display: grid; gap: 5px; }
 .assessment-setup-list li strong { font-size: 12px; }
 .assessment-setup-list li span { color: var(--muted); text-align: right; }
+.assessment-remove-button { flex: 0 0 auto; }
 .subject-create-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 12px; padding: 17px 20px; border-top: 1px solid var(--line); }
 .assessment-setup-form { display: grid; grid-template-columns: 1.4fr 1fr 1fr auto; align-items: end; gap: 12px; padding: 17px 20px; border-top: 1px solid var(--line); background: #fcfafb; }
 .assessment-save-button { width: auto; min-width: 180px; margin: 0; }

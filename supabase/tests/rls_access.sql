@@ -7,7 +7,7 @@ create temporary table pgtap_output (
   line text not null
 );
 grant all on pg_temp.pgtap_output to authenticated;
-insert into pg_temp.pgtap_output(line) select plan(59);
+insert into pg_temp.pgtap_output(line) select plan(67);
 
 insert into auth.users (
   id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -398,6 +398,18 @@ insert into pg_temp.pgtap_output(line) select throws_ok(
   'Only an active Super Admin can reissue published attendance reports',
   'students cannot reissue published attendance reports'
 );
+insert into pg_temp.pgtap_output(line) select throws_ok(
+  $$select public.remove_unused_class_assessment_subject(
+      '30000000-0000-0000-0000-000000000001',
+      '10000000-0000-0000-0000-000000000001',
+      '20000000-0000-0000-0000-000000000001',
+      null,
+      '90000000-0000-0000-0000-000000000001'
+    )$$,
+  'P0001',
+  'Only an active Super Admin can remove a class subject configuration',
+  'students cannot remove class subject configurations'
+);
 insert into pg_temp.pgtap_output(line) select is(
   (select count(*)::integer from public.attendance_records),
   1,
@@ -425,6 +437,10 @@ insert into pg_temp.pgtap_output(line) select ok(
 insert into pg_temp.pgtap_output(line) select ok(
   not has_table_privilege('authenticated', 'public.audit_logs', 'insert'),
   'clients cannot forge audit log records'
+);
+insert into pg_temp.pgtap_output(line) select ok(
+  not has_table_privilege('authenticated', 'public.assessment_schemas', 'delete'),
+  'clients cannot bypass the safe class subject removal workflow'
 );
 insert into pg_temp.pgtap_output(line) select ok(
   not has_function_privilege(
@@ -733,6 +749,93 @@ insert into pg_temp.pgtap_output(line) select ok(
   ),
   'session-date edits are recorded in the existing audit log'
 );
+insert into pg_temp.pgtap_output(line) select is(
+  public.remove_unused_class_assessment_subject(
+    '30000000-0000-0000-0000-000000000001',
+    '10000000-0000-0000-0000-000000000001',
+    '20000000-0000-0000-0000-000000000001',
+    null,
+    '90000000-0000-0000-0000-000000000001'
+  ),
+  1,
+  'an active Super Admin can remove an unused subject setup from one class context'
+);
+insert into pg_temp.pgtap_output(line) select is(
+  (
+    select count(*)::integer
+    from public.assessment_schemas
+    where id = '91000000-0000-0000-0000-000000000001'
+  ),
+  0,
+  'the unused class assessment setup is removed'
+);
+insert into pg_temp.pgtap_output(line) select is(
+  (
+    select count(*)::integer
+    from public.subjects
+    where id = '90000000-0000-0000-0000-000000000001'
+  ),
+  1,
+  'removing a class setup keeps the shared school subject'
+);
+insert into pg_temp.pgtap_output(line) select ok(
+  exists (
+    select 1
+    from public.audit_logs as audit
+    where audit.action = 'assessment_schemas.class_subject_removed'
+      and audit.target_id = '90000000-0000-0000-0000-000000000001'
+      and audit.change_summary ->> 'versions_removed' = '1'
+  ),
+  'class subject removal is recorded in the audit log'
+);
+insert into public.assessment_schemas (
+  id, class_id, session_id, term_id, subject_id, ca_maximum, exam_maximum, version
+)
+values (
+  '91000000-0000-0000-0000-000000000001',
+  '30000000-0000-0000-0000-000000000001',
+  '10000000-0000-0000-0000-000000000001',
+  '20000000-0000-0000-0000-000000000001',
+  '90000000-0000-0000-0000-000000000001',
+  30,
+  70,
+  1
+);
+insert into public.results (
+  enrollment_id, schema_id, ca_mark, exam_mark, status, created_by
+)
+values (
+  '60000000-0000-0000-0000-000000000001',
+  '91000000-0000-0000-0000-000000000001',
+  20,
+  50,
+  'draft',
+  '00000000-0000-0000-0000-000000000004'
+);
+insert into pg_temp.pgtap_output(line) select throws_ok(
+  $$select public.remove_unused_class_assessment_subject(
+      '30000000-0000-0000-0000-000000000001',
+      '10000000-0000-0000-0000-000000000001',
+      '20000000-0000-0000-0000-000000000001',
+      null,
+      '90000000-0000-0000-0000-000000000001'
+    )$$,
+  'P0001',
+  'This subject has saved marks and cannot be removed; correct its assessment setup instead',
+  'a subject with saved marks cannot be removed from its class setup'
+);
+insert into pg_temp.pgtap_output(line) select is(
+  (
+    select count(*)::integer
+    from public.assessment_schemas
+    where id = '91000000-0000-0000-0000-000000000001'
+  ),
+  1,
+  'a blocked removal keeps the assessment setup used by saved marks'
+);
+delete from public.results
+where schema_id = '91000000-0000-0000-0000-000000000001'
+  and status = 'draft';
 reset role;
 insert into pg_temp.pgtap_output(line) select throws_ok(
   $$update public.students
