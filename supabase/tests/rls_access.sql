@@ -7,7 +7,7 @@ create temporary table pgtap_output (
   line text not null
 );
 grant all on pg_temp.pgtap_output to authenticated;
-insert into pg_temp.pgtap_output(line) select plan(67);
+insert into pg_temp.pgtap_output(line) select plan(68);
 
 insert into auth.users (
   id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -643,6 +643,18 @@ insert into pg_temp.pgtap_output(line) select is(
   ),
   '6/64/6/64',
   'the new report revision includes baseline attendance and excludes current calendar holidays'
+);
+insert into pg_temp.pgtap_output(line) select is(
+  (
+    select report.class_size
+    from public.published_report_cards as report
+    join public.class_result_finalizations as finalization
+      on finalization.id = report.finalization_id
+    where finalization.class_id = '30000000-0000-0000-0000-000000000001'
+      and finalization.revision = 2
+  ),
+  1,
+  'published reports record the number of learners in their class result snapshot'
 );
 insert into pg_temp.pgtap_output(line) select is(
   (

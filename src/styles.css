@@ -443,8 +443,9 @@ button:focus-visible, input:focus-visible { outline: 3px solid #d9aeb8; outline-
 .report-summary-grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 14px; margin-top: 18px; }
 .report-note-section { min-width: 0; padding: 13px 14px; border: 1px solid #e7e1e4; border-radius: 5px; background: #fff; }
 .report-note-section p { margin: 8px 0 0; color: #4f4951; font-size: 10px; line-height: 1.7; white-space: pre-wrap; }
-.report-result-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 18px; border: 1px solid #eadfe3; border-radius: 6px; background: #fbf6f8; }
-.report-result-strip > div { display: grid; gap: 5px; padding: 11px 14px; border-right: 1px solid #eadfe3; }
+.report-result-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 18px; border: 1px solid #eadfe3; border-radius: 6px; background: #fbf6f8; }
+.report-result-strip > div { display: grid; gap: 5px; padding: 11px 14px; border-right: 1px solid #eadfe3; border-bottom: 1px solid #eadfe3; }
+.report-result-strip > div:nth-last-child(-n + 4) { border-bottom: 0; }
 .report-result-strip > div:last-child { border-right: 0; }
 .report-result-strip strong { color: var(--maroon); font-size: 16px; }
 .report-signature { display: flex; justify-content: flex-end; margin-top: 32px; }
@@ -739,6 +740,10 @@ button:focus-visible, input:focus-visible { outline: 3px solid #d9aeb8; outline-
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
 }
 @media (max-width: 640px) {
+  .report-result-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .report-result-strip > div { border-bottom: 1px solid #eadfe3; }
+  .report-result-strip > div:nth-child(2n) { border-right: 0; }
+  .report-result-strip > div:nth-last-child(-n + 2) { border-bottom: 0; }
   .testimonial-document { padding: 18px 14px; }
   .testimonial-details { grid-template-columns: 1fr; }
   .testimonial-subject-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; }

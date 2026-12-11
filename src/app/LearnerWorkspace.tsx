@@ -51,6 +51,7 @@ type ReportCard = {
   id: string;
   overall_percentage: number;
   class_position: number;
+  class_size: number;
   attendance_present: number;
   attendance_scheduled: number;
   snapshot: ReportSnapshot;
@@ -140,6 +141,8 @@ function parseReports(value: unknown): ReportCard[] | null {
       || typeof row.id !== 'string'
       || typeof row.overall_percentage !== 'number'
       || typeof row.class_position !== 'number'
+      || typeof row.class_size !== 'number'
+      || row.class_size < 1
       || typeof row.attendance_present !== 'number'
       || typeof row.attendance_scheduled !== 'number'
       || typeof row.published_at !== 'string') {
@@ -151,6 +154,7 @@ function parseReports(value: unknown): ReportCard[] | null {
       id: row.id,
       overall_percentage: row.overall_percentage,
       class_position: row.class_position,
+      class_size: row.class_size,
       attendance_present: row.attendance_present,
       attendance_scheduled: row.attendance_scheduled,
       snapshot,
@@ -322,7 +326,7 @@ export default function LearnerWorkspace({
           supabase.from('students').select('id,serial,full_name').order('full_name'),
           supabase
             .from('published_report_cards')
-            .select('id,overall_percentage,class_position,attendance_present,attendance_scheduled,snapshot,published_at')
+            .select('id,overall_percentage,class_position,class_size,attendance_present,attendance_scheduled,snapshot,published_at')
             .order('published_at', { ascending: false })
             .limit(50),
           supabase
@@ -856,6 +860,7 @@ export default function LearnerWorkspace({
                         <div><span>Overall average</span><strong>{report.overall_percentage.toFixed(1)}%</strong></div>
                         <div><span>Overall grade</span><strong>{report.snapshot.overall_grade ?? '—'}</strong></div>
                         <div><span>Class position</span><strong>{formatOrdinalPosition(report.class_position)}</strong></div>
+                        <div><span>No. in class</span><strong>{report.class_size}</strong></div>
                       </div>
                       <div className="report-signature">
                         <div className="report-signature-line">
