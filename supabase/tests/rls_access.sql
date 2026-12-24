@@ -7,7 +7,7 @@ create temporary table pgtap_output (
   line text not null
 );
 grant all on pg_temp.pgtap_output to authenticated;
-insert into pg_temp.pgtap_output(line) select plan(70);
+insert into pg_temp.pgtap_output(line) select plan(75);
 
 insert into auth.users (
   id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -279,7 +279,7 @@ values
     '60000000-0000-0000-0000-000000000003',
     '92000000-0000-0000-0000-000000000001',
     20,
-    50,
+    40,
     'draft',
     '00000000-0000-0000-0000-000000000004'
   ),
@@ -640,6 +640,72 @@ insert into pg_temp.pgtap_output(line) select is(
   ),
   1,
   'the Commercial publication includes only its own stream learner'
+);
+insert into pg_temp.pgtap_output(line) select is(
+  (
+    select report.department_position::text || '/'
+      || coalesce(report.overall_class_position::text, 'pending') || '/'
+      || report.class_size::text
+    from public.published_report_cards as report
+    join public.class_result_finalizations as finalization
+      on finalization.id = report.finalization_id
+    where finalization.class_id = '30000000-0000-0000-0000-000000000003'
+      and finalization.stream = 'Commercial'
+      and finalization.revision = 1
+  ),
+  '1/pending/2',
+  'a first-published stream shows its department position and full class size while overall position is pending'
+);
+insert into pg_temp.pgtap_output(line) select lives_ok(
+  $$select public.publish_stream_class_results(
+      '30000000-0000-0000-0000-000000000003',
+      '10000000-0000-0000-0000-000000000001',
+      '20000000-0000-0000-0000-000000000001',
+      'Art',
+      '{}'::jsonb
+    )$$,
+  'publishing another stream calculates overall positions and revises earlier stream reports'
+);
+insert into pg_temp.pgtap_output(line) select is(
+  (
+    select report.overall_class_position::text || '/'
+      || report.department_position::text || '/' || report.class_size::text
+    from public.published_report_cards as report
+    join public.class_result_finalizations as finalization
+      on finalization.id = report.finalization_id
+    where finalization.class_id = '30000000-0000-0000-0000-000000000003'
+      and finalization.stream = 'Commercial'
+      and finalization.revision = 2
+  ),
+  '1/1/2',
+  'the earlier Commercial report gets the correct overall position in a new revision'
+);
+insert into pg_temp.pgtap_output(line) select is(
+  (
+    select report.overall_class_position::text || '/'
+      || report.department_position::text || '/' || report.class_size::text
+    from public.published_report_cards as report
+    join public.class_result_finalizations as finalization
+      on finalization.id = report.finalization_id
+    where finalization.class_id = '30000000-0000-0000-0000-000000000003'
+      and finalization.stream = 'Art'
+      and finalization.revision = 1
+  ),
+  '2/1/2',
+  'the Art report ranks across the whole class while retaining its department position'
+);
+insert into pg_temp.pgtap_output(line) select is(
+  (
+    select coalesce(report.overall_class_position::text, 'pending')
+    from public.published_report_cards as report
+    join public.class_result_finalizations as finalization
+      on finalization.id = report.finalization_id
+    where finalization.class_id = '30000000-0000-0000-0000-000000000003'
+      and finalization.stream = 'Commercial'
+      and finalization.revision = 1
+  ),
+  'pending',
+  'the original Commercial report revision remains unchanged after overall positions are issued'
 );
 insert into pg_temp.pgtap_output(line) select ok(
   public.create_academic_term(

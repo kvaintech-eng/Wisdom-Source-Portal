@@ -17,6 +17,9 @@ type Publication = {
   finalization_id: string;
   snapshot: unknown;
   published_at: string;
+  class_position: number;
+  department_position: number | null;
+  overall_class_position: number | null;
 };
 
 type ReportSummary = {
@@ -25,6 +28,8 @@ type ReportSummary = {
   overall_percentage: number;
   overall_grade: string | null;
   class_position: number;
+  department_position: number | null;
+  overall_class_position: number | null;
   teacher_comment: string;
 };
 
@@ -68,13 +73,19 @@ function parsePublications(value: unknown): Publication[] | null {
   for (const row of value) {
     if (!isRecord(row)
       || typeof row.finalization_id !== 'string'
-      || typeof row.published_at !== 'string') {
+      || typeof row.published_at !== 'string'
+      || typeof row.class_position !== 'number'
+      || (row.department_position !== null && typeof row.department_position !== 'number')
+      || (row.overall_class_position !== null && typeof row.overall_class_position !== 'number')) {
       return null;
     }
     records.push({
       finalization_id: row.finalization_id,
       snapshot: row.snapshot,
       published_at: row.published_at,
+      class_position: row.class_position,
+      department_position: row.department_position,
+      overall_class_position: row.overall_class_position,
     });
   }
   return records;
@@ -108,6 +119,8 @@ function parseReportSummary(value: unknown): ReportSummary | null {
     overall_percentage: value.overall_percentage,
     overall_grade: value.overall_grade,
     class_position: value.class_position,
+    department_position: null,
+    overall_class_position: null,
     teacher_comment: value.teacher_comment,
   };
 }
@@ -117,7 +130,12 @@ function reportsFor(publications: Publication[], finalizationId: string): Report
   for (const publication of publications.filter((item) => item.finalization_id === finalizationId)) {
     const summary = parseReportSummary(publication.snapshot);
     if (!summary) return null;
-    summaries.push(summary);
+    summaries.push({
+      ...summary,
+      class_position: publication.class_position,
+      department_position: publication.department_position,
+      overall_class_position: publication.overall_class_position,
+    });
   }
   return summaries;
 }
@@ -184,7 +202,7 @@ export default function ReportHistoryPanel() {
         const termIds = [...new Set(parsedFinalizations.map((item) => item.term_id))];
         const [publicationResult, classResult, sessionResult, termResult] = await Promise.all([
           supabase.from('published_report_cards')
-            .select('finalization_id,snapshot,published_at')
+            .select('finalization_id,snapshot,published_at,class_position,department_position,overall_class_position')
             .in('finalization_id', finalizationIds),
           supabase.from('classes').select('id,name').in('id', classIds),
           supabase.from('academic_sessions').select('id,name').in('id', sessionIds),
@@ -368,7 +386,7 @@ export default function ReportHistoryPanel() {
                             <th scope="col">Learner</th>
                             <th scope="col">Score</th>
                             <th scope="col">Grade</th>
-                            <th scope="col">Position</th>
+                            <th scope="col">Position(s)</th>
                             <th scope="col">Teacher comment</th>
                           </tr>
                         </thead>
@@ -378,7 +396,14 @@ export default function ReportHistoryPanel() {
                               <td>{report.student_name} · {report.student_serial}</td>
                               <td>{report.overall_percentage.toFixed(1)}%</td>
                               <td>{report.overall_grade ?? '—'}</td>
-                              <td>{formatOrdinalPosition(report.class_position)}</td>
+                              <td>{report.department_position !== null
+                                ? `${formatOrdinalPosition(report.department_position)} department / ${
+                                  report.overall_class_position === null
+                                    ? 'overall pending'
+                                    : `${formatOrdinalPosition(report.overall_class_position)} overall`
+                                }`
+                                : formatOrdinalPosition(report.class_position)}
+                              </td>
                               <td>{report.teacher_comment || '—'}</td>
                             </tr>
                           ))}

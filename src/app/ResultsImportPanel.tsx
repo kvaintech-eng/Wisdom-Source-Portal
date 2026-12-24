@@ -473,7 +473,9 @@ export default function ResultsImportPanel({
         setTeacherComments({});
         setPreview(null);
         setFile(null);
-        setMessage('Class results were published. Students and linked parents can now view their report cards.');
+        setMessage(isSeniorSecondary
+          ? 'Stream results were published. Overall class positions are finalized when all active streams have published; earlier stream reports are automatically reissued then.'
+          : 'Class results were published. Students and linked parents can now view their report cards.');
       }
     } catch {
       setError('The results were not published. Check your connection and try again.');

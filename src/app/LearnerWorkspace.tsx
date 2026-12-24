@@ -51,6 +51,8 @@ type ReportCard = {
   id: string;
   overall_percentage: number;
   class_position: number;
+  department_position: number | null;
+  overall_class_position: number | null;
   class_size: number;
   attendance_present: number;
   attendance_scheduled: number;
@@ -141,6 +143,8 @@ function parseReports(value: unknown): ReportCard[] | null {
       || typeof row.id !== 'string'
       || typeof row.overall_percentage !== 'number'
       || typeof row.class_position !== 'number'
+      || (row.department_position !== null && typeof row.department_position !== 'number')
+      || (row.overall_class_position !== null && typeof row.overall_class_position !== 'number')
       || typeof row.class_size !== 'number'
       || row.class_size < 1
       || typeof row.attendance_present !== 'number'
@@ -154,6 +158,8 @@ function parseReports(value: unknown): ReportCard[] | null {
       id: row.id,
       overall_percentage: row.overall_percentage,
       class_position: row.class_position,
+      department_position: row.department_position,
+      overall_class_position: row.overall_class_position,
       class_size: row.class_size,
       attendance_present: row.attendance_present,
       attendance_scheduled: row.attendance_scheduled,
@@ -326,7 +332,7 @@ export default function LearnerWorkspace({
           supabase.from('students').select('id,serial,full_name').order('full_name'),
           supabase
             .from('published_report_cards')
-            .select('id,overall_percentage,class_position,class_size,attendance_present,attendance_scheduled,snapshot,published_at')
+            .select('id,overall_percentage,class_position,department_position,overall_class_position,class_size,attendance_present,attendance_scheduled,snapshot,published_at')
             .order('published_at', { ascending: false })
             .limit(50),
           supabase
@@ -856,10 +862,34 @@ export default function LearnerWorkspace({
                           </p>
                         </section>
                       </div>
-                      <div className="report-result-strip" aria-label="Overall result">
+                      <div
+                        className={report.department_position !== null
+                          ? 'report-result-strip report-result-strip-sss'
+                          : 'report-result-strip'}
+                        aria-label="Overall result"
+                      >
                         <div><span>Overall average</span><strong>{report.overall_percentage.toFixed(1)}%</strong></div>
                         <div><span>Overall grade</span><strong>{report.snapshot.overall_grade ?? '—'}</strong></div>
-                        <div><span>Class position</span><strong>{formatOrdinalPosition(report.class_position)}</strong></div>
+                        {report.department_position !== null ? (
+                          <>
+                            <div>
+                              <span>Department position</span>
+                              <strong>{formatOrdinalPosition(report.department_position)}</strong>
+                            </div>
+                            <div>
+                              <span>Class position</span>
+                              <strong>{report.overall_class_position === null
+                                ? 'Awaiting other streams'
+                                : formatOrdinalPosition(report.overall_class_position)}
+                              </strong>
+                            </div>
+                          </>
+                        ) : (
+                          <div>
+                            <span>Class position</span>
+                            <strong>{formatOrdinalPosition(report.class_position)}</strong>
+                          </div>
+                        )}
                         <div><span>No. in class</span><strong>{report.class_size}</strong></div>
                       </div>
                       <div className="report-signature">
