@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  getDraftMatrixStatus,
   previewResultCsv,
   previewResultRows,
+  type DraftResultReference,
   type ImportStudent,
   type ImportSubject,
 } from '../../src/domain/result-import';
@@ -105,5 +107,32 @@ describe('previewResultRows', () => {
     expect(preview.errors).toHaveLength(2);
     expect(preview.errors[0]).toContain('missing value');
     expect(preview.errors[1]).toContain('non-negative marks');
+  });
+});
+
+describe('getDraftMatrixStatus', () => {
+  const enrollments = ['enrollment-1', 'enrollment-2'];
+  const schemas = ['schema-1', 'schema-2'];
+
+  it('counts each required saved draft once and ignores records outside the matrix', () => {
+    const savedDrafts: DraftResultReference[] = [
+      { enrollmentId: 'enrollment-1', schemaId: 'schema-1' },
+      { enrollmentId: 'enrollment-1', schemaId: 'schema-2' },
+      { enrollmentId: 'enrollment-2', schemaId: 'schema-1' },
+      { enrollmentId: 'enrollment-2', schemaId: 'schema-1' },
+      { enrollmentId: 'other-enrollment', schemaId: 'schema-1' },
+    ];
+
+    expect(getDraftMatrixStatus(enrollments, schemas, savedDrafts))
+      .toEqual({ savedCount: 3, expectedCount: 4 });
+    expect(getDraftMatrixStatus(enrollments, schemas, [
+      ...savedDrafts,
+      { enrollmentId: 'enrollment-2', schemaId: 'schema-2' },
+    ])).toEqual({ savedCount: 4, expectedCount: 4 });
+  });
+
+  it('returns an empty matrix when there are no active enrollments or schemas', () => {
+    expect(getDraftMatrixStatus([], schemas, [])).toEqual({ savedCount: 0, expectedCount: 0 });
+    expect(getDraftMatrixStatus(enrollments, [], [])).toEqual({ savedCount: 0, expectedCount: 0 });
   });
 });

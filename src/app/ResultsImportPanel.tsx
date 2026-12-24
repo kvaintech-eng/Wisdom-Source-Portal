@@ -1,6 +1,8 @@
 import { useEffect, useState, type ChangeEvent } from 'react';
 import {
   previewResultRows,
+  getDraftMatrixStatus,
+  type DraftResultReference,
   type ImportStudent,
   type ImportSubject,
   type ResultImportRow,
@@ -13,7 +15,13 @@ interface StudentRecord extends ImportStudent {
 }
 
 interface AssessmentRecord extends ImportSubject {
+  readonly schemaId: string;
   readonly version: number;
+}
+
+interface EnrollmentRecord {
+  readonly id: string;
+  readonly studentId: string;
 }
 
 interface ImportPreview {
@@ -96,11 +104,38 @@ function parseStudents(value: unknown): StudentRecord[] | null {
   return students;
 }
 
+function parseEnrollments(value: unknown): EnrollmentRecord[] | null {
+  if (!Array.isArray(value)) return null;
+  const enrollments: EnrollmentRecord[] = [];
+  for (const row of value) {
+    if (!isRecord(row) || typeof row.id !== 'string' || typeof row.student_id !== 'string') {
+      return null;
+    }
+    enrollments.push({ id: row.id, studentId: row.student_id });
+  }
+  return enrollments;
+}
+
+function parseDraftReferences(value: unknown): DraftResultReference[] | null {
+  if (!Array.isArray(value)) return null;
+  const drafts: DraftResultReference[] = [];
+  for (const row of value) {
+    if (!isRecord(row)
+      || typeof row.enrollment_id !== 'string'
+      || typeof row.schema_id !== 'string') {
+      return null;
+    }
+    drafts.push({ enrollmentId: row.enrollment_id, schemaId: row.schema_id });
+  }
+  return drafts;
+}
+
 function parseAssessments(value: unknown): AssessmentRecord[] | null {
   if (!Array.isArray(value)) return null;
   const newestBySubject = new Map<string, AssessmentRecord>();
   for (const row of value) {
     if (!isRecord(row)
+      || typeof row.id !== 'string'
       || typeof row.subject_id !== 'string'
       || typeof row.ca_maximum !== 'number'
       || typeof row.exam_maximum !== 'number'
@@ -121,6 +156,7 @@ function parseAssessments(value: unknown): AssessmentRecord[] | null {
         name: relatedSubject.name,
         caMaximum: row.ca_maximum,
         examMaximum: row.exam_maximum,
+        schemaId: row.id,
         version: row.version,
       });
     }
@@ -155,6 +191,12 @@ export default function ResultsImportPanel({
   const [isPublishing, setIsPublishing] = useState(false);
   const [draftsSaved, setDraftsSaved] = useState(false);
   const [draftContext, setDraftContext] = useState<DraftContext | null>(null);
+  const [commentStudents, setCommentStudents] = useState<StudentRecord[]>([]);
+  const [draftMatrixStatus, setDraftMatrixStatus] = useState<{
+    savedCount: number;
+    expectedCount: number;
+  } | null>(null);
+  const [fileAlreadyImported, setFileAlreadyImported] = useState(false);
   const [teacherComments, setTeacherComments] = useState<Record<string, string>>({});
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -162,6 +204,9 @@ export default function ResultsImportPanel({
   useEffect(() => {
     setFile(null);
     setPreview(null);
+    setCommentStudents([]);
+    setDraftMatrixStatus(null);
+    setFileAlreadyImported(false);
     setReplaceDraftsConfirmed(false);
     setCorrectionReason('');
     setError('');
@@ -172,6 +217,9 @@ export default function ResultsImportPanel({
     const selectedFile = event.target.files?.[0] ?? null;
     setFile(selectedFile);
     setPreview(null);
+    setCommentStudents([]);
+    setDraftMatrixStatus(null);
+    setFileAlreadyImported(false);
     setReplaceDraftsConfirmed(false);
     setCorrectionReason('');
     setTeacherComments({});
@@ -222,7 +270,7 @@ export default function ResultsImportPanel({
 
       const enrollmentQuery = supabase
         .from('enrollments')
-        .select('student_id')
+        .select('id,student_id')
         .eq('class_id', classId)
         .eq('session_id', sessionId)
         .eq('status', 'active');
@@ -233,11 +281,12 @@ export default function ResultsImportPanel({
         setError('The selected class enrollments could not be verified.');
         return;
       }
-      const studentIds = Array.isArray(enrollmentData)
-        ? enrollmentData.flatMap((row) => isRecord(row) && typeof row.student_id === 'string'
-          ? [row.student_id]
-          : [])
-        : [];
+      const enrollments = parseEnrollments(enrollmentData);
+      if (!enrollments) {
+        setError('The selected class enrollments returned an unexpected response.');
+        return;
+      }
+      const studentIds = enrollments.map((enrollment) => enrollment.studentId);
 
       const [studentResult, assessmentResult] = await Promise.all([
         studentIds.length > 0
@@ -246,7 +295,7 @@ export default function ResultsImportPanel({
         (() => {
           let assessmentQuery = supabase
             .from('assessment_schemas')
-            .select('subject_id,ca_maximum,exam_maximum,version,subjects(id,name)')
+            .select('id,subject_id,ca_maximum,exam_maximum,version,subjects(id,name)')
             .eq('class_id', classId)
             .eq('session_id', sessionId)
             .eq('term_id', termId);
@@ -271,14 +320,75 @@ export default function ResultsImportPanel({
       }
 
       const resultPreview = previewResultRows(resultRows, students, subjects);
-
       const sha256 = await sha256Hex(await file.arrayBuffer());
+
+      const batchQuery = supabase
+        .from('result_import_batches')
+        .select('id')
+        .eq('class_id', classId)
+        .eq('session_id', sessionId)
+        .eq('term_id', termId)
+        .eq('content_sha256', sha256);
+      if (stream) batchQuery.eq('stream', stream);
+      else batchQuery.is('stream', null);
+
+      const [draftResult, batchResult] = await Promise.all([
+        enrollments.length > 0 && subjects.length > 0
+          ? supabase
+            .from('results')
+            .select('enrollment_id,schema_id')
+            .eq('status', 'draft')
+            .in('enrollment_id', enrollments.map((enrollment) => enrollment.id))
+            .in('schema_id', subjects.map((subject) => subject.schemaId))
+          : Promise.resolve({ data: [], error: null }),
+        batchQuery.maybeSingle(),
+      ]);
+      if (draftResult.error || batchResult.error) {
+        setError('The saved drafts or import history could not be checked. Try again before importing or publishing.');
+        return;
+      }
+      const draftReferences = parseDraftReferences(draftResult.data);
+      if (!draftReferences) {
+        setError('Saved draft data returned an unexpected response.');
+        return;
+      }
+
+      const draftStatus = getDraftMatrixStatus(
+        enrollments.map((enrollment) => enrollment.id),
+        subjects.map((subject) => subject.schemaId),
+        draftReferences,
+      );
+      const hasSavedDrafts = draftStatus.savedCount > 0;
+      const hasCompleteDrafts = draftStatus.expectedCount > 0
+        && draftStatus.savedCount === draftStatus.expectedCount;
+      const importedBatch = isRecord(batchResult.data) && typeof batchResult.data.id === 'string';
+
       setPreview({
         fileName: file.name,
         sha256,
         rows: resultPreview.rows,
         errors: resultPreview.errors,
       });
+      setCommentStudents(students);
+      setDraftMatrixStatus(draftStatus);
+      setFileAlreadyImported(importedBatch);
+      if (hasSavedDrafts) {
+        setDraftsSaved(true);
+        setDraftContext({ classId, sessionId, stream, termId });
+      } else if (draftContextMatchesSelection) {
+        setDraftsSaved(false);
+        setDraftContext(null);
+      }
+      if (importedBatch) {
+        setMessage(hasCompleteDrafts
+          ? 'This file was already imported and all marks are saved as drafts. Add teacher comments below and publish without importing again.'
+          : `This file was already imported. ${draftStatus.savedCount} of ${draftStatus.expectedCount} required draft marks are currently saved.`);
+      } else if (hasSavedDrafts) {
+        setMessage(
+          `${draftStatus.savedCount} of ${draftStatus.expectedCount} required draft marks are saved. `
+          + 'Teacher comments apply to these saved marks; import only if you need to add or replace marks.',
+        );
+      }
     } catch {
       setError('The CSV or XLSX file could not be read or validated. Check the file and try again.');
     } finally {
@@ -317,6 +427,8 @@ export default function ResultsImportPanel({
       }
       setDraftsSaved(true);
       setDraftContext({ classId, sessionId, stream, termId });
+      setFileAlreadyImported(true);
+      setDraftMatrixStatus(null);
       setTeacherComments({});
       setMessage(`${preview.rows.length} result rows were saved as drafts. Publish only after reviewing the complete class results.`);
     } catch {
@@ -420,6 +532,24 @@ export default function ResultsImportPanel({
           Drafts remain saved for the class/session/term originally selected. Publishing below will apply to that saved selection.
         </p>
       )}
+      {draftsSaved && !preview && (
+        <div className="import-action-buttons">
+          <button
+            className="sign-out-button"
+            disabled={
+              !draftContextMatchesSelection
+              || isPublishing
+              || isImporting
+            }
+            onClick={() => void publishResults()}
+            type="button"
+          >
+            {!draftContextMatchesSelection
+              ? 'Return to the saved class/session/term to publish'
+              : isPublishing ? 'Publishing class results…' : 'Publish class results'}
+          </button>
+        </div>
+      )}
       {preview && (
         <div className="results-preview" aria-live="polite">
           <p className="preview-summary">
@@ -427,6 +557,15 @@ export default function ResultsImportPanel({
               ? `${preview.errors.length} issue${preview.errors.length === 1 ? '' : 's'} found. Nothing will be imported until all are fixed.`
               : `${preview.rows.length} result rows validated successfully.`}
           </p>
+          {draftsSaved && draftContextMatchesSelection && draftMatrixStatus && (
+            <p className={draftMatrixStatus.savedCount === draftMatrixStatus.expectedCount
+              ? 'success-notice'
+              : 'form-notice'} role="status">
+              {draftMatrixStatus.savedCount === draftMatrixStatus.expectedCount
+                ? `All ${draftMatrixStatus.expectedCount} required marks are already saved as drafts. Add comments and publish without re-importing.`
+                : `${draftMatrixStatus.savedCount} of ${draftMatrixStatus.expectedCount} required marks are saved as drafts. Complete the missing marks before publishing.`}
+            </p>
+          )}
           {preview.errors.length > 0 ? (
             <ul className="import-errors">
               {preview.errors.slice(0, 30).map((item) => <li key={item}>{item}</li>)}
@@ -464,53 +603,58 @@ export default function ResultsImportPanel({
               {draftsSaved && draftContextMatchesSelection && (
                 <div className="teacher-comments">
                   <h3>Teacher comments for report cards (optional)</h3>
-                  {[...new Map(preview.rows.map((row) => [row.student_id, row])).values()]
-                    .map((row) => (
-                      <label key={row.student_id}>
-                        <span className="field-label">{row.studentName} · {row.serial}</span>
-                        <textarea
-                          className="text-field update-textarea"
-                          disabled={isImporting || isPublishing}
-                          maxLength={500}
-                          onChange={(event) => setTeacherComments((current) => ({
-                            ...current,
-                            [row.student_id]: event.target.value,
-                          }))}
-                          value={teacherComments[row.student_id] ?? ''}
-                        />
-                      </label>
-                    ))}
+                  {commentStudents.map((student) => (
+                    <label key={student.id}>
+                      <span className="field-label">{student.fullName} · {student.serial}</span>
+                      <textarea
+                        className="text-field update-textarea"
+                        disabled={isImporting || isPublishing}
+                        maxLength={500}
+                        onChange={(event) => setTeacherComments((current) => ({
+                          ...current,
+                          [student.id]: event.target.value,
+                        }))}
+                        value={teacherComments[student.id] ?? ''}
+                      />
+                    </label>
+                  ))}
                 </div>
               )}
               <div className="import-confirmations">
-                <label className="confirmation-option">
-                  <input
-                    checked={replaceDraftsConfirmed}
-                    disabled={isImporting || isPublishing}
-                    onChange={(event) => setReplaceDraftsConfirmed(event.target.checked)}
-                    type="checkbox"
-                  />
-                  <span>Confirm replacement if draft marks already exist for these learners and subjects.</span>
-                </label>
-                <label>
-                  <span className="field-label">Correction reason (required if changing published marks)</span>
-                  <input
-                    className="text-field"
-                    disabled={isImporting || isPublishing}
-                    maxLength={500}
-                    onChange={(event) => setCorrectionReason(event.target.value)}
-                    value={correctionReason}
-                  />
-                </label>
+                {!fileAlreadyImported && (
+                  <>
+                    <label className="confirmation-option">
+                      <input
+                        checked={replaceDraftsConfirmed}
+                        disabled={isImporting || isPublishing}
+                        onChange={(event) => setReplaceDraftsConfirmed(event.target.checked)}
+                        type="checkbox"
+                      />
+                      <span>Confirm replacement if draft marks already exist for these learners and subjects.</span>
+                    </label>
+                    <label>
+                      <span className="field-label">Correction reason (required if changing published marks)</span>
+                      <input
+                        className="text-field"
+                        disabled={isImporting || isPublishing}
+                        maxLength={500}
+                        onChange={(event) => setCorrectionReason(event.target.value)}
+                        value={correctionReason}
+                      />
+                    </label>
+                  </>
+                )}
                 <div className="import-action-buttons">
-                  <button
-                    className="sign-in-button"
-                    disabled={!replaceDraftsConfirmed || isImporting || isPublishing}
-                    onClick={() => void importDrafts()}
-                    type="button"
-                  >
-                    <span>{isImporting ? 'Saving result drafts…' : 'Import as drafts'}</span>
-                  </button>
+                  {!fileAlreadyImported && (
+                    <button
+                      className="sign-in-button"
+                      disabled={!replaceDraftsConfirmed || isImporting || isPublishing}
+                      onClick={() => void importDrafts()}
+                      type="button"
+                    >
+                      <span>{isImporting ? 'Saving result drafts…' : 'Import as drafts'}</span>
+                    </button>
+                  )}
                   <button
                     className="sign-out-button"
                     disabled={

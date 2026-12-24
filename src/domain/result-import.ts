@@ -27,6 +27,24 @@ export interface ResultImportPreview {
   readonly errors: readonly string[];
 }
 
+export interface DraftResultReference {
+  readonly enrollmentId: string;
+  readonly schemaId: string;
+}
+
+export function getDraftMatrixStatus(
+  enrollmentIds: readonly string[],
+  schemaIds: readonly string[],
+  savedDrafts: readonly DraftResultReference[],
+): { savedCount: number; expectedCount: number } {
+  const expectedPairs = new Set(enrollmentIds.flatMap((enrollmentId) =>
+    schemaIds.map((schemaId) => JSON.stringify([enrollmentId, schemaId]))));
+  const savedPairs = new Set(savedDrafts.map((draft) =>
+    JSON.stringify([draft.enrollmentId, draft.schemaId])));
+  const savedCount = [...expectedPairs].filter((pair) => savedPairs.has(pair)).length;
+  return { savedCount, expectedCount: expectedPairs.size };
+}
+
 export function previewResultCsv(
   content: string,
   students: readonly (ImportStudent & { readonly fullName: string })[],
