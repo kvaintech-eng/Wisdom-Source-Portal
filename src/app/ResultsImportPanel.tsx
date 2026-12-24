@@ -354,7 +354,7 @@ export default function ResultsImportPanel({
         },
       );
       if (publishError) {
-        setError('The results were not published. Confirm every enrolled learner has a mark for each configured subject and resolve any attendance or grading issues.');
+        setError(`The results were not published: ${publishError.message}`);
       } else {
         setDraftsSaved(false);
         setDraftContext(null);

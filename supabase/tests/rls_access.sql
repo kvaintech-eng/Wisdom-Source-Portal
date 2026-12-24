@@ -7,7 +7,7 @@ create temporary table pgtap_output (
   line text not null
 );
 grant all on pg_temp.pgtap_output to authenticated;
-insert into pg_temp.pgtap_output(line) select plan(68);
+insert into pg_temp.pgtap_output(line) select plan(70);
 
 insert into auth.users (
   id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -77,13 +77,18 @@ values (
 insert into public.classes (id, name, level, display_order)
 values
   ('30000000-0000-0000-0000-000000000001', 'Test Primary A', 'Primary', 1001),
-  ('30000000-0000-0000-0000-000000000002', 'Test Primary B', 'Primary', 1002);
+  ('30000000-0000-0000-0000-000000000002', 'Test Primary B', 'Primary', 1002),
+  ('30000000-0000-0000-0000-000000000003', 'Test Senior Secondary', 'SS', 1003);
 insert into public.students (id, serial, auth_user_id, full_name)
 values
   ('40000000-0000-0000-0000-000000000001', 'WIS-901A',
    '00000000-0000-0000-0000-000000000001', 'Fictional Student One'),
   ('40000000-0000-0000-0000-000000000002', 'WIS-902B',
-   '00000000-0000-0000-0000-000000000002', 'Fictional Student Two');
+   '00000000-0000-0000-0000-000000000002', 'Fictional Student Two'),
+  ('40000000-0000-0000-0000-000000000003', 'WIS-903C',
+   null, 'Fictional Art Stream Student'),
+  ('40000000-0000-0000-0000-000000000004', 'WIS-904D',
+   null, 'Fictional Commercial Stream Student');
 insert into public.parent_accounts (id, auth_user_id, login_id, display_name)
 values (
   '50000000-0000-0000-0000-000000000001',
@@ -113,6 +118,22 @@ values
     '40000000-0000-0000-0000-000000000002',
     '30000000-0000-0000-0000-000000000002',
     '10000000-0000-0000-0000-000000000001'
+  );
+insert into public.enrollments (id, student_id, class_id, session_id, stream)
+values
+  (
+    '60000000-0000-0000-0000-000000000003',
+    '40000000-0000-0000-0000-000000000003',
+    '30000000-0000-0000-0000-000000000003',
+    '10000000-0000-0000-0000-000000000001',
+    'Art'
+  ),
+  (
+    '60000000-0000-0000-0000-000000000004',
+    '40000000-0000-0000-0000-000000000004',
+    '30000000-0000-0000-0000-000000000003',
+    '10000000-0000-0000-0000-000000000001',
+    'Commercial'
   );
 insert into public.attendance_records (
   enrollment_id, student_id, class_id, session_id, term_id,
@@ -224,6 +245,52 @@ values (
   'draft',
   '00000000-0000-0000-0000-000000000004'
 );
+insert into public.assessment_schemas (
+  id, class_id, session_id, term_id, stream, subject_id, ca_maximum, exam_maximum, version
+)
+values
+  (
+    '92000000-0000-0000-0000-000000000001',
+    '30000000-0000-0000-0000-000000000003',
+    '10000000-0000-0000-0000-000000000001',
+    '20000000-0000-0000-0000-000000000001',
+    'Art',
+    '90000000-0000-0000-0000-000000000001',
+    30,
+    70,
+    1
+  ),
+  (
+    '92000000-0000-0000-0000-000000000002',
+    '30000000-0000-0000-0000-000000000003',
+    '10000000-0000-0000-0000-000000000001',
+    '20000000-0000-0000-0000-000000000001',
+    'Commercial',
+    '90000000-0000-0000-0000-000000000001',
+    30,
+    70,
+    1
+  );
+insert into public.results (
+  enrollment_id, schema_id, ca_mark, exam_mark, status, created_by
+)
+values
+  (
+    '60000000-0000-0000-0000-000000000003',
+    '92000000-0000-0000-0000-000000000001',
+    20,
+    50,
+    'draft',
+    '00000000-0000-0000-0000-000000000004'
+  ),
+  (
+    '60000000-0000-0000-0000-000000000004',
+    '92000000-0000-0000-0000-000000000002',
+    20,
+    50,
+    'draft',
+    '00000000-0000-0000-0000-000000000004'
+  );
 delete from public.results
 where enrollment_id = '60000000-0000-0000-0000-000000000001'
   and schema_id = '91000000-0000-0000-0000-000000000001'
@@ -551,6 +618,28 @@ insert into pg_temp.pgtap_output(line) select ok(
     false
   ) is not null,
   'an active Super Admin can create a future academic session'
+);
+insert into pg_temp.pgtap_output(line) select lives_ok(
+  $$select public.publish_stream_class_results(
+      '30000000-0000-0000-0000-000000000003',
+      '10000000-0000-0000-0000-000000000001',
+      '20000000-0000-0000-0000-000000000001',
+      'Commercial',
+      '{}'::jsonb
+    )$$,
+  'Commercial results publish when another stream has the same subject version number'
+);
+insert into pg_temp.pgtap_output(line) select is(
+  (
+    select jsonb_array_length(finalization.result_snapshot)
+    from public.class_result_finalizations as finalization
+    where finalization.class_id = '30000000-0000-0000-0000-000000000003'
+      and finalization.session_id = '10000000-0000-0000-0000-000000000001'
+      and finalization.term_id = '20000000-0000-0000-0000-000000000001'
+      and finalization.stream = 'Commercial'
+  ),
+  1,
+  'the Commercial publication includes only its own stream learner'
 );
 insert into pg_temp.pgtap_output(line) select ok(
   public.create_academic_term(
